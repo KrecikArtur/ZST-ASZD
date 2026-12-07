@@ -1,8 +1,23 @@
 import React, { useState, useEffect } from "react";
 import Sidebar from './components/Sidebar';
+import DeviceClock from './components/DeviceClock';
 import { Spinner, Row, Col, Form, Button } from "react-bootstrap";
 import { showToast } from './components/Toaster';
-import { UseData, frontPing } from "./components/Login-Sys";
+import { UseData, frontPing, getDeviceNow } from "./components/Login-Sys";
+
+function formatDeviceTimeInput(date) {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Europe/Warsaw',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(date).map(({ type, value }) => [type, value]));
+  return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}:${parts.second}`;
+}
 
 const Settings = () => {
   const [bellNormal, setBellNormal] = useState(0);
@@ -11,6 +26,8 @@ const Settings = () => {
   const [fireGap, setFireGap] = useState(0);
   const [fireGap2, setFireGap2] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [deviceTime, setDeviceTime] = useState(() => formatDeviceTimeInput(getDeviceNow()));
+  const [savingDeviceTime, setSavingDeviceTime] = useState(false);
 
   const loadValues = async () => {
     try {
@@ -21,6 +38,8 @@ const Settings = () => {
       setFireLength(values['alarm.fire.signal_length'] ?? 0);
       setFireGap(values['alarm.fire.pulse_gap'] ?? 0);
       setFireGap2(values['alarm.fire.cycle_gap'] ?? 0);
+      await UseData('get', 'device-time/');
+      setDeviceTime(formatDeviceTimeInput(getDeviceNow()));
     } catch (err) {
       console.error("Settings fetch error:", err);
     } finally {
@@ -49,6 +68,20 @@ const Settings = () => {
     }
   };
 
+  const saveDeviceTime = async () => {
+    setSavingDeviceTime(true);
+    try {
+      await UseData('post', 'device-time/', { time: deviceTime });
+      setDeviceTime(formatDeviceTimeInput(getDeviceNow()));
+      showToast("Zaktualizowano czas urządzenia.", "success");
+    } catch (err) {
+      console.error("Device time update error:", err);
+      showToast(err.response?.data?.detail || "Nie udało się ustawić czasu urządzenia.", "danger");
+    } finally {
+      setSavingDeviceTime(false);
+    }
+  };
+
   const renderSlider = (label, value, setValue) => (
     <Form.Group className="mb-4">
       <Form.Label className="text-primary">
@@ -71,6 +104,28 @@ const Settings = () => {
       <hr/>
       <div className="p-4 rounded border border-primary-subtle bg-primary-subtle">
         {!loading ? (<>
+          <Row className="p-3 rounded border border-primary-subtle bg-secondary-subtle text-start align-items-stretch">
+              <h4 className="mb-2 text-primary">Czas</h4>
+              <Col md={6}>
+                <Form.Control
+                  type="datetime-local"
+                  step="1"
+                  value={deviceTime}
+                  onChange={event => setDeviceTime(event.target.value)}
+                  aria-label="Data i godzina urządzenia"
+                />
+                <Button
+                  className="mt-2 w-100 bg-secondary-subtle border border-success text-success"
+                  onClick={saveDeviceTime}
+                  disabled={savingDeviceTime || !deviceTime}
+                >
+                  {savingDeviceTime ? "Ustawianie…" : "Ustaw czas urządzenia"}
+                </Button>
+              </Col>
+              <Col md={6} className="mt-3 mt-md-0">
+                <DeviceClock compact />
+              </Col>
+          </Row>
           <Row className="p-2 rounded border border-primary-subtle bg-secondary-subtle">
             <h4 className="mb-3 text-primary ">Dzwonki</h4>
             <Col md={6}>{renderSlider("Normalny", bellNormal, setBellNormal)}</Col>

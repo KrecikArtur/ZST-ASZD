@@ -1,0 +1,13 @@
+[Unit]
+Description=Set school bell device clock to %I
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+ExecStart=/usr/local/lib/bell/set-device-time.py %I
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+UMask=0077

@@ -30,7 +30,7 @@ export DEBIAN_FRONTEND=noninteractive
 apt-get update
 apt-get install -y git ca-certificates curl nginx nodejs npm python3 python3-venv \
     python3-dev build-essential pkg-config libgpiod3 libgpiod-dev gpiod \
-    libsqlite3-dev sqlite3 i2c-tools avahi-daemon systemd-timesyncd rsync openssl
+    libsqlite3-dev sqlite3 i2c-tools avahi-daemon systemd-timesyncd polkitd rsync openssl
 NODE_MAJOR="$(node -p 'Number(process.versions.node.split(".")[0])')"
 (( NODE_MAJOR >= 18 )) || die "Express 5 wymaga Node.js 18 lub nowszego."
 
@@ -46,6 +46,10 @@ REPO="$TMP_ROOT/repository"
 [[ -f "$REPO/bell/backend/api/migrations/__init__.py" ]] || die "Brakuje bell/backend/api/migrations/__init__.py; Django nie wykryje migracji aplikacji api."
 [[ -f "$REPO/deploy/bell-site.service" ]] || die "Brakuje szablonów usług w deploy/."
 [[ -f "$REPO/deploy/bell-startup-display.service" ]] || die "Brakuje usługi ekranu startowego."
+[[ -f "$REPO/deploy/wait-for-time-sync.sh" ]] || die "Brakuje skryptu ograniczonej próby synchronizacji czasu."
+[[ -f "$REPO/deploy/bell-set-time@.service" ]] || die "Brakuje usługi ustawiania czasu urządzenia."
+[[ -f "$REPO/deploy/bell-set-time.rules" ]] || die "Brakuje reguły uprawnień do ustawiania czasu."
+[[ -f "$REPO/deploy/set-device-time.py" ]] || die "Brakuje bezpiecznego pomocnika do ustawiania czasu."
 [[ -f "$REPO/deploy/network.conf" ]] || die "Brakuje deploy/network.conf z konfiguracją sieci."
 
 # shellcheck disable=SC1090
@@ -122,8 +126,8 @@ cd - >/dev/null
 
 log "Ustawianie czasu lokalnego i usług nazw"
 timedatectl set-timezone Europe/Warsaw
-timedatectl set-ntp false
-systemctl disable --now systemd-timesyncd.service
+timedatectl set-ntp true
+systemctl enable --now systemd-timesyncd.service
 hostnamectl set-hostname bell
 systemctl enable --now avahi-daemon
 
@@ -151,10 +155,15 @@ SUBSYSTEM=="gpio", KERNEL=="gpiochip*", GROUP="gpio", MODE="0660"
 EOF
 udevadm control --reload-rules
 udevadm trigger --subsystem-match=gpio
-rm -f /usr/local/lib/bell/wait-for-time-sync.sh
+install -d -o root -g root -m 0755 /usr/local/lib/bell
+install -o root -g root -m 0755 "$REPO/deploy/wait-for-time-sync.sh" /usr/local/lib/bell/wait-for-time-sync.sh
+install -o root -g root -m 0755 "$REPO/deploy/set-device-time.py" /usr/local/lib/bell/set-device-time.py
 install -o root -g root -m 0644 "$REPO/deploy/bell-startup-display.service" /etc/systemd/system/bell-startup-display.service
 install -o root -g root -m 0644 "$REPO/deploy/bell-backend.service" /etc/systemd/system/bell-backend.service
 install -o root -g root -m 0644 "$REPO/deploy/bell-site.service" /etc/systemd/system/bell-site.service
+install -o root -g root -m 0644 "$REPO/deploy/bell-set-time@.service" /etc/systemd/system/bell-set-time@.service
+install -d -o root -g root -m 0755 /etc/polkit-1/rules.d
+install -o root -g root -m 0644 "$REPO/deploy/bell-set-time.rules" /etc/polkit-1/rules.d/50-bell-set-time.rules
 install -o root -g root -m 0644 "$REPO/deploy/nginx-bell.conf" /etc/nginx/sites-available/bell
 rm -f /etc/nginx/sites-enabled/default
 ln -sfn /etc/nginx/sites-available/bell /etc/nginx/sites-enabled/bell

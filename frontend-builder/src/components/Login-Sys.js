@@ -22,7 +22,7 @@ export function getDeviceNow() {
 function tokenIsValid(token) {
   if (!token) return false;
   try {
-    return jwtDecode(token).exp * 1000 > Date.now();
+    return jwtDecode(token).exp * 1000 > getDeviceNow().getTime();
   } catch {
     return false;
   }

@@ -12,6 +12,7 @@ SupplementaryGroups=gpio i2c
 WorkingDirectory=/opt/bell/site
 EnvironmentFile=/etc/bell/dzwonek.env
 Environment=BELL_DATABASE_PATH=/var/lib/bell/db.sqlite3
+ExecStartPre=/usr/local/lib/bell/wait-for-time-sync.sh
 ExecStart=/usr/bin/node /opt/bell/site/index.js
 Restart=on-failure
 RestartSec=5

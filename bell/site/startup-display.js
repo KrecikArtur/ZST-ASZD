@@ -1,3 +1,4 @@
+const { execFileSync } = require('child_process');
 const net = require('net');
 const LCDSCREEN = require('raspberrypi-liquid-crystal');
 
@@ -14,6 +15,17 @@ function isActive(unit) {
   try {
     execFileSync('systemctl', ['is-active', '--quiet', unit], { stdio: 'ignore' });
     return true;
+  } catch {
+    return false;
+  }
+}
+
+function isTimeSynchronized() {
+  try {
+    return execFileSync('timedatectl', ['show', '-p', 'NTPSynchronized', '--value'], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim() === 'yes';
   } catch {
     return false;
   }
@@ -38,6 +50,13 @@ async function waitFor(check) {
   while (!(await check())) await sleep(1000);
 }
 
+async function waitForTimeSyncOrTimeout() {
+  for (let second = 0; second < 10; second += 1) {
+    if (isTimeSynchronized()) return;
+    await sleep(1000);
+  }
+}
+
 async function main() {
   lcd.beginSync();
   showProgress('SIECI');
@@ -45,6 +64,8 @@ async function main() {
   if (process.argv[2] === '--show-network-stage') return;
 
   await waitFor(() => isActive('network-online.target'));
+  showProgress('PROBA SYNCHRON.');
+  await waitForTimeSyncOrTimeout();
   showProgress('STRONY');
 
   await waitFor(async () => isActive('bell-backend.service') && backendAcceptsConnections());

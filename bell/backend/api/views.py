@@ -7,6 +7,11 @@ from .serializers import ScheduleDataSerializer, BellDataSerializer, RegisterSer
 from datetime import datetime, time
 from zoneinfo import ZoneInfo
 from django.db import transaction
+import logging
+import re
+import subprocess
+
+logger = logging.getLogger(__name__)
 
 class RegisterView(APIView):
     permission_classes = [permissions.AllowAny]
@@ -16,6 +21,52 @@ class RegisterView(APIView):
             return Response({"response": serializer.errors}, status=201)
         serializer.save()
         return Response({"response": "success"}, status=201)
+
+class DeviceTimeView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        return Response({"time_zone": "Europe/Warsaw"})
+
+    def post(self, request):
+        value = request.data.get('time')
+        if not isinstance(value, str) or not re.fullmatch(
+            r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?', value
+        ):
+            return Response(
+                {"detail": "Podaj datę i godzinę w formacie YYYY-MM-DDTHH:MM:SS."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            input_format = '%Y-%m-%dT%H:%M:%S' if len(value) == 19 else '%Y-%m-%dT%H:%M'
+            requested_time = datetime.strptime(value, input_format)
+            if requested_time.strftime(input_format) != value:
+                raise ValueError('Nieprawidłowy format daty i godziny.')
+        except ValueError:
+            return Response(
+                {"detail": "Podana data lub godzina jest nieprawidłowa."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        instance = requested_time.strftime('%Y-%m-%d_%H-%M-%S')
+        unit = f'bell-set-time@{instance}.service'
+        try:
+            subprocess.run(
+                ['/usr/bin/systemctl', '--no-ask-password', 'start', unit],
+                check=True,
+                capture_output=True,
+                text=True,
+                timeout=20,
+            )
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+            logger.error('Nie udało się ustawić czasu urządzenia: %s', error)
+            return Response(
+                {"detail": "Nie udało się ustawić czasu urządzenia."},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+
+        return Response({"detail": "Czas urządzenia został ustawiony."})
 
 class BellDataViewSet(viewsets.ModelViewSet):
     queryset = BellData.objects.all()
