@@ -57,6 +57,15 @@ app.post('/bell/reload', (req, res) => {
   res.json({ success: true });
   Reload();
 });
+app.post('/bell/reload-schedule', (req, res) => {
+  const internalToken = process.env.JWT_SIGNING_KEY;
+  if (!internalToken || req.get('X-Bell-Internal-Token') !== internalToken) {
+    return res.sendStatus(403);
+  }
+  res.json({ success: true });
+  resetClockSample();
+  if (activeMode === STATUS.IDLE) Reload();
+});
 app.listen(3010, '127.0.0.1', () => {
   console.log(`Aktywacja Systemu: ${new Date().toLocaleString('en-GB', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })}`);
 });
@@ -75,6 +84,28 @@ let displaying = ["","",true];
 let currentPlanMode = null;
 let planMenuMode = null;
 let planMenuTimer = null;
+const CLOCK_JUMP_THRESHOLD_MS = 1500;
+let lastWallClockSample = Date.now();
+let lastMonotonicClockSample = process.hrtime.bigint();
+
+function resetClockSample() {
+  lastWallClockSample = Date.now();
+  lastMonotonicClockSample = process.hrtime.bigint();
+}
+
+function monitorSystemClock() {
+  const wallNow = Date.now();
+  const monotonicNow = process.hrtime.bigint();
+  const wallElapsed = wallNow - lastWallClockSample;
+  const monotonicElapsed = Number(monotonicNow - lastMonotonicClockSample) / 1e6;
+  const clockJump = wallElapsed - monotonicElapsed;
+  resetClockSample();
+
+  if (Math.abs(clockJump) < CLOCK_JUMP_THRESHOLD_MS) return;
+
+  console.warn(`Wykryto zmianę zegara systemowego (${Math.round(clockJump)} ms).`);
+  if (activeMode === STATUS.IDLE) Reload();
+}
 
 function closePlanMenu() {
   if (planMenuTimer) clearTimeout(planMenuTimer);
@@ -189,6 +220,7 @@ function buttonpressed(button) {
 //Przeladowanie stanu programu
 function Reload() {
   closePlanMenu();
+  weekday = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'][new Date().getDay()];
   bell.writeSync(off);
   bellhours = [];
   cyklpracy += 1;
@@ -333,19 +365,40 @@ function StartBells() {
       // Cykl Dzonienia
       function Schedule() {
         if (bellhours.length == 0 || workingcycle != cyklpracy) return;
-          const delay = bellhours[0][0].getTime() - Date.now();
-          setTimeout(() => {
-            if (workingcycle != cyklpracy) return;
-            bellhours.shift();
-            ring(0, workingcycle);
-            Schedule();
-          },  delay);
-          if (bellhours[0][1] && delay-60000 > 0) {
-            setTimeout(() => {
-              if (workingcycle != cyklpracy) return;
-              ring(1, workingcycle);
-            },  delay - 60000);
-          }
+        const eventTime = bellhours[0][0].getTime();
+        const tolerance = 1500;
+
+        function scheduleAt(targetTime, onTime, onMissed) {
+          const checkTime = () => {
+            if (workingcycle !== cyklpracy) return;
+            const lateness = Date.now() - targetTime;
+            if (lateness < -tolerance) {
+              setTimeout(checkTime, Math.min(1000, -lateness));
+              return;
+            }
+            if (lateness <= tolerance) onTime();
+            else onMissed();
+          };
+          setTimeout(checkTime, Math.max(0, targetTime - Date.now()));
+        }
+
+        scheduleAt(eventTime, () => {
+          bellhours.shift();
+          ScreenMessage();
+          ring(0, workingcycle);
+          Schedule();
+        }, () => {
+          bellhours.shift();
+          console.warn('Pominięto dzwonek, którego termin minął podczas zmiany zegara.');
+          ScreenMessage();
+          Schedule();
+        });
+
+        if (bellhours[0][1] && eventTime - Date.now() > 60000) {
+          scheduleAt(eventTime - 60000, () => ring(1, workingcycle), () => {
+            console.warn('Pominięto krótki sygnał po zmianie zegara.');
+          });
+        }
         }
       Schedule();
       });
@@ -453,9 +506,18 @@ function todaycheck() {
   const now = new Date();
   if (days[now.getDay()] != weekday) {
     weekday = days[now.getDay()];
-    Reload();
+    if (activeMode === STATUS.IDLE) Reload();
   }
 }
 //Cykl programu
-function clock() {setTimeout(() => {ScreenMessage(); clock();}, (30 - (new Date().getSeconds() % 30)) * 1000); todaycheck();}
+function clock() {
+  setTimeout(() => {
+    monitorSystemClock();
+    todaycheck();
+    ScreenMessage();
+    clock();
+  }, (30 - (new Date().getSeconds() % 30)) * 1000);
+}
+monitorSystemClock();
+todaycheck();
 clock();

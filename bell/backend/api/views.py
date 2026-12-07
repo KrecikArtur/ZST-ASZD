@@ -8,8 +8,10 @@ from datetime import datetime, time
 from zoneinfo import ZoneInfo
 from django.db import transaction
 import logging
+import os
 import re
 import subprocess
+from urllib.request import Request, urlopen
 
 logger = logging.getLogger(__name__)
 
@@ -60,11 +62,33 @@ class DeviceTimeView(APIView):
                 timeout=20,
             )
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
-            logger.error('Nie udało się ustawić czasu urządzenia: %s', error)
+            logger.error(
+                'Nie udało się ustawić czasu urządzenia (unit=%s): %s; stderr=%r',
+                unit,
+                error,
+                getattr(error, 'stderr', None),
+            )
             return Response(
                 {"detail": "Nie udało się ustawić czasu urządzenia."},
                 status=status.HTTP_503_SERVICE_UNAVAILABLE,
             )
+
+        try:
+            reload_request = Request(
+                'http://127.0.0.1:3010/bell/reload-schedule',
+                data=b'{}',
+                headers={
+                    'Content-Type': 'application/json',
+                    'X-Bell-Internal-Token': os.environ['JWT_SIGNING_KEY'],
+                },
+                method='POST',
+            )
+            with urlopen(reload_request, timeout=3) as reload_response:
+                if reload_response.status != 200:
+                    raise RuntimeError(f'Nieoczekiwany status przeładowania: {reload_response.status}')
+        except Exception as error:
+            # index.js monitors clock jumps as a fallback if its local endpoint is unavailable.
+            logger.warning('Nie udało się natychmiast przeładować harmonogramu po zmianie czasu: %s', error)
 
         return Response({"detail": "Czas urządzenia został ustawiony."})
 
