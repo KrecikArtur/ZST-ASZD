@@ -4,6 +4,20 @@ import { Navigate } from "react-router-dom";
 import axios from "axios";
 
 let refreshRequest = null;
+let deviceClockOffsetMs = 0;
+
+function syncDeviceClock(response, requestStartedAt) {
+  const serverDate = Date.parse(response.headers?.date || "");
+  if (!Number.isFinite(serverDate)) return;
+
+  const receivedAt = Date.now();
+  const roundTripMs = receivedAt - requestStartedAt;
+  deviceClockOffsetMs = serverDate + roundTripMs / 2 - receivedAt;
+}
+
+export function getDeviceNow() {
+  return new Date(Date.now() + deviceClockOffsetMs);
+}
 
 function tokenIsValid(token) {
   if (!token) return false;
@@ -25,8 +39,11 @@ export async function getAccessToken() {
   }
 
   if (!refreshRequest) {
+    const requestStartedAt = Date.now();
     refreshRequest = axios.post("/api/token/refresh/", { refresh })
-      .then(({ data }) => {
+      .then(response => {
+        syncDeviceClock(response, requestStartedAt);
+        const { data } = response;
         setTokens(data.access, data.refresh || refresh);
         return data.access;
       })
@@ -40,7 +57,10 @@ export async function getAccessToken() {
 }
 
 export async function login(username, password) {
-  const { data } = await axios.post("/api/token/", { username, password });
+  const requestStartedAt = Date.now();
+  const response = await axios.post("/api/token/", { username, password });
+  syncDeviceClock(response, requestStartedAt);
+  const { data } = response;
   setTokens(data.access, data.refresh);
   return data.access;
 }
@@ -102,12 +122,14 @@ export async function UseData(type, url, data = {}) {
   const [pathname, query] = url.replace(/^\/+/, "").split(/\?(.*)/s, 2);
   const normalizedPath = pathname.endsWith("/") ? pathname : `${pathname}/`;
   const path = query === undefined ? normalizedPath : `${normalizedPath}?${query}`;
+  const requestStartedAt = Date.now();
   const response = await axios({
     method,
     url: `/api/${path}`,
     ...(type === "get" || type === "delete" ? {} : { data }),
     headers: { Authorization: `Bearer ${token}` },
   });
+  syncDeviceClock(response, requestStartedAt);
   return response.data;
 }
 

@@ -122,8 +122,8 @@ cd - >/dev/null
 
 log "Ustawianie czasu lokalnego i usług nazw"
 timedatectl set-timezone Europe/Warsaw
-timedatectl set-ntp true
-systemctl enable --now systemd-timesyncd
+timedatectl set-ntp false
+systemctl disable --now systemd-timesyncd.service
 hostnamectl set-hostname bell
 systemctl enable --now avahi-daemon
 
@@ -151,8 +151,7 @@ SUBSYSTEM=="gpio", KERNEL=="gpiochip*", GROUP="gpio", MODE="0660"
 EOF
 udevadm control --reload-rules
 udevadm trigger --subsystem-match=gpio
-install -d -o root -g root -m 0755 /usr/local/lib/bell
-install -o root -g root -m 0755 "$REPO/deploy/wait-for-time-sync.sh" /usr/local/lib/bell/wait-for-time-sync.sh
+rm -f /usr/local/lib/bell/wait-for-time-sync.sh
 install -o root -g root -m 0644 "$REPO/deploy/bell-startup-display.service" /etc/systemd/system/bell-startup-display.service
 install -o root -g root -m 0644 "$REPO/deploy/bell-backend.service" /etc/systemd/system/bell-backend.service
 install -o root -g root -m 0644 "$REPO/deploy/bell-site.service" /etc/systemd/system/bell-site.service

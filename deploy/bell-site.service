@@ -1,7 +1,7 @@
 [Unit]
 Description=School bell controller and web application
-Wants=network-online.target time-sync.target
-After=network-online.target time-sync.target bell-backend.service
+Wants=network-online.target
+After=network-online.target bell-backend.service
 Requires=bell-backend.service
 
 [Service]
@@ -12,7 +12,6 @@ SupplementaryGroups=gpio i2c
 WorkingDirectory=/opt/bell/site
 EnvironmentFile=/etc/bell/dzwonek.env
 Environment=BELL_DATABASE_PATH=/var/lib/bell/db.sqlite3
-ExecStartPre=/usr/local/lib/bell/wait-for-time-sync.sh
 ExecStart=/usr/bin/node /opt/bell/site/index.js
 Restart=on-failure
 RestartSec=5
