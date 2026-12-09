@@ -63,7 +63,6 @@ async function main() {
 
   if (process.argv[2] === '--show-network-stage') return;
 
-  await waitFor(() => isActive('network-online.target'));
   showProgress('PROBA SYNCHRON.');
   await waitForTimeSyncOrTimeout();
   showProgress('STRONY');

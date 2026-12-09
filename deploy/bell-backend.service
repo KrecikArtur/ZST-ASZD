@@ -1,7 +1,6 @@
 [Unit]
 Description=School bell Django API
-Wants=network-online.target
-After=network-online.target
+After=local-fs.target
 
 [Service]
 Type=simple

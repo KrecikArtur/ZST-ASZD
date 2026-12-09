@@ -1,8 +1,7 @@
 [Unit]
 Description=School bell startup display progress
-Wants=network-online.target
 After=local-fs.target systemd-modules-load.service
-Before=network-online.target bell-backend.service bell-site.service
+Before=bell-backend.service bell-site.service
 
 [Service]
 Type=simple

@@ -1,7 +1,6 @@
 [Unit]
 Description=School bell controller and web application
-Wants=network-online.target
-After=network-online.target bell-backend.service
+After=local-fs.target bell-backend.service
 Requires=bell-backend.service
 
 [Service]
